@@ -8,7 +8,15 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # El repositorio usa objetos SHA-256, que actions/checkout no admite: se descarga a mano.
+      - name: Código
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git -c http.extraheader="AUTHORIZATION: bearer $TOKEN" \
+            fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       # Opcional: con los secrets KEYSTORE_BASE64 y KEYSTORE_PASSWORD el APK se firma con tu clave
