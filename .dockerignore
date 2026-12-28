@@ -1,0 +1,15 @@
+# Nada de esto debe entrar en una imagen: secretos, compilaciones y datos locales.
+.git/
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+local.properties
+*.keystore
+*.jks
+keystore.properties
+.env
+*.env
+*.stackdump
+.idea/

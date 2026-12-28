@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'es.casa.carrusel'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'es.casa.carrusel'
+        minSdk 25          // Fire OS 6
+        targetSdk 28       // Fire OS 7
+        versionCode 5
+        versionName '1.3'
+    }
+    // Clave fija: así una versión nueva se instala encima de la anterior. La clave y sus contraseñas
+    // viven en keystore.properties (fuera de git). Sin ese archivo se firma con la clave de depuración.
+    def keystoreProps = rootProject.file('keystore.properties')
+    if (keystoreProps.exists()) {
+        def k = new Properties()
+        keystoreProps.withInputStream { k.load(it) }
+        signingConfigs {
+            debug {
+                storeFile rootProject.file(k.getProperty('storeFile'))
+                storePassword k.getProperty('storePassword')
+                keyAlias k.getProperty('keyAlias')
+                keyPassword k.getProperty('keyPassword')
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

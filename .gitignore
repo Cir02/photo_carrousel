@@ -1,0 +1,24 @@
+# Compilación
+.gradle/
+build/
+*.apk
+*.aab
+captures/
+
+# Entorno local
+local.properties
+.idea/
+*.iml
+.DS_Store
+*.stackdump
+
+# Secretos: clave de firma y sus contraseñas
+*.keystore
+*.jks
+keystore.properties
+.env
+*.env
+
+# Capturas y datos personales (fotos del álbum, volcados de configuración)
+*.screencap.png
+shared_prefs/

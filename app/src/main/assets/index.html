@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Carrusel</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:sans-serif;color:#fff}
+.slide{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;opacity:0;transition:opacity 1.2s ease;will-change:opacity}
+.slide.on{opacity:1}
+.slide canvas{position:absolute;top:-5%;left:-5%;width:110%;height:110%;opacity:.45}
+.slide img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;will-change:transform}
+.slide img.fill{object-fit:cover}
+#info{position:absolute;left:4vw;bottom:5vh;font-size:2.6vh;line-height:1.45;text-shadow:0 1px 6px #000,0 0 2px #000}
+#place{font-size:3.4vh}
+#pause{position:absolute;right:4vw;bottom:5vh;font-size:2.6vh;text-shadow:0 1px 6px #000;display:none}
+#msg{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;font-size:3.4vh;line-height:1.5;padding:0 15vw;box-sizing:border-box;white-space:pre-line}
+</style></head><body>
+<div class="slide"></div><div class="slide"></div>
+<div id="info"><div id="place"></div><div id="date"></div></div>
+<div id="pause">En pausa</div><div id="msg">Cargando fotos…</div>
+<script>
+(function(){
+  var PAGE=1000, REFRESH=3600e3, RETRY=30e3;
+  var $=function(id){return document.getElementById(id)};
+  var slides=document.querySelectorAll('.slide'), front=0;
+  var cfg, photos=[], pos=-1, timer, paused=false, token=0, failures=0;
+
+  function get(url){return fetch(url).then(function(r){return r.ok?r:r.text().then(function(t){throw new Error(t||'Error '+r.status)})})}
+
+  function load(offset,all){
+    return get('/list?offset='+offset+'&limit='+PAGE).then(function(r){return r.json()}).then(function(j){
+      var l=j.data.list;
+      l.forEach(function(x){
+        var t=x.additional&&x.additional.thumbnail;
+        if(x.type==='video'||!t||!t.cache_key)return;
+        all.push({id:t.unit_id||x.id,key:t.cache_key,time:x.time,address:x.additional.address});
+      });
+      return l.length===PAGE?load(offset+PAGE,all):all;
+    });
+  }
+  function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+  function signature(a){return a.map(function(p){return p.key}).sort().join()}
+
+  function refresh(){
+    return load(0,[]).then(function(all){
+      if(photos.length&&!all.length||signature(all)===signature(photos))return;
+      var current=photos[pos];
+      photos=cfg.random?shuffle(all):all;
+      pos=-1;
+      if(current)photos.some(function(p,i){if(p.key===current.key){pos=i;return true}});
+    });
+  }
+  function url(p,size){return '/photo?id='+encodeURIComponent(p.id)+'&key='+encodeURIComponent(p.key)+'&size='+size}
+
+  function place(a){
+    if(!a)return '';
+    var near=a.city||a.town||a.village||a.county||a.state;
+    return [near,a.country].filter(function(x,i,l){return x&&l.indexOf(x)===i}).join(', ');
+  }
+  function caption(p){
+    if(!cfg.info)return;
+    $('place').textContent=place(p.address);
+    // Synology guarda la hora local de la foto como si fuera UTC
+    $('date').textContent=p.time?new Date(p.time*1000).toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}):'';
+  }
+
+  function schedule(ms){clearTimeout(timer);if(!paused)timer=setTimeout(function(){move(1)},ms)}
+
+  function move(step){
+    if(!photos.length)return;
+    clearTimeout(timer);
+    pos=(pos+step+photos.length)%photos.length;
+    if(cfg.random&&step>0&&pos===0&&photos.length>2)shuffle(photos);
+    var mine=++token, p=photos[pos], img=new Image();
+    img.onload=function(){if(mine===token)show(p,img)};
+    img.onerror=function(){
+      if(mine!==token)return;
+      // Una foto suelta que falla se salta; si fallan muchas seguidas, el NAS no responde.
+      if(++failures<Math.min(5,photos.length))move(step);
+      else{failures=0;$('msg').textContent='No puedo cargar las fotos del NAS. Lo intento otra vez en unos segundos.';clearTimeout(timer);timer=setTimeout(function(){move(1)},RETRY)}
+    };
+    img.src=url(p,'xl');
+  }
+
+  function show(p,img){
+    failures=0;$('msg').textContent='';
+    var next=slides[1-front], ratio=(img.naturalWidth/img.naturalHeight)/(innerWidth/innerHeight);
+    var fill=ratio>.84&&ratio<1.2;            // recorta como mucho un 16 %
+    next.innerHTML='';
+    if(!fill){                                 // fondo difuminado barato: miniatura de 24 px ampliada
+      var c=document.createElement('canvas');c.width=24;c.height=14;
+      c.getContext('2d').drawImage(img,0,0,24,14);next.appendChild(c);
+    }else img.className='fill';
+    next.appendChild(img);
+    if(cfg.zoom&&img.animate){
+      var out=Math.random()<.5,a='scale(1)',b=fill?'scale(1.08)':'scale(1.03)';
+      img.animate([{transform:out?b:a},{transform:out?a:b}],{duration:cfg.seconds*1000+2500,fill:'forwards',easing:'linear'});
+    }
+    next.classList.add('on');slides[front].classList.remove('on');
+    front=1-front;caption(p);schedule(cfg.seconds*1000);
+    if(photos.length>1)new Image().src=url(photos[(pos+1)%photos.length],'xl');
+  }
+
+  window.carrusel={move:move,toggle:function(){
+    paused=!paused;$('pause').style.display=paused?'block':'none';
+    if(paused)clearTimeout(timer);else move(1);
+  }};
+
+  function start(){
+    refresh().then(function(){
+      if(!photos.length){$('msg').textContent='El álbum no tiene fotos.';setTimeout(start,RETRY);return}
+      move(1);
+      setInterval(function(){refresh().catch(function(){})},REFRESH);
+    }).catch(function(e){
+      $('msg').textContent=e.message+'\n\nPulsa ☰ en el mando para abrir los ajustes.';
+      setTimeout(start,RETRY);
+    });
+  }
+  get('/config').then(function(r){return r.json()}).then(function(c){cfg=c;start()});
+})();
+</script></body></html>
