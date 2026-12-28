@@ -14,8 +14,9 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           git init -q --object-format=sha256 .
-          git -c http.extraheader="AUTHORIZATION: bearer $TOKEN" \
-            fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" \
+            fetch --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
