@@ -46,6 +46,9 @@ final class Router {
         }
     }
 
+    /** Vídeos: los pide el reproductor nativo, no la página. */
+    SynoClient.Video video(String id) throws IOException { return client().video(id); }
+
     private synchronized SynoClient client() {
         if (client == null) client = new SynoClient(link, password);
         return client;

@@ -64,14 +64,16 @@ La primera vez se abren los ajustes. Es más cómodo escribir el código con el 
 | Botón | Acción |
 |---|---|
 | Izquierda / derecha | Foto anterior / siguiente |
-| Centro | Abre la barra inferior: **Configuración** y **Pausa / Reanudar**. Se cierra con Atrás o sola a los 8 s |
+| Centro | Abre la barra inferior: **Anterior**, **Pausa / Reanudar**, **Siguiente** y **Configuración**. Se cierra con Atrás o sola a los 8 s |
 | Play / pausa | Pausa directamente |
 | Menú (☰) | Configuración |
 
 ## Notas
 
-- Los vídeos se omiten. El álbum se vuelve a leer cada hora.
+- Los vídeos se omiten salvo que actives «Mostrar vídeos del álbum» en la configuración. Se ven enteros y, si el NAS
+  no puede servir alguno, se muestra su miniatura como una foto más.
+- El álbum se vuelve a leer cada hora.
 - No subas nunca `app/carrusel.keystore` ni `keystore.properties`: ya están en `.gitignore`.
 - La API de Synology Photos no es pública: una actualización del NAS podría obligar a retocar `SynoClient.java`.
 - El aspecto del carrusel está en `app/src/main/assets/index.html`.
-- El icono (`res/mipmap-*/ic_launcher.png`) y el banner (`res/drawable-xhdpi/banner.png`) son PNG; sus fuentes vectoriales están en `art/`. Fire TV muestra el icono de 96×96 (xhdpi) en las apps instaladas por adb.
+- El icono (`res/mipmap-*/ic_launcher.png`) y el banner (`res/drawable-xhdpi/banner.png`) son PNG; se generan con `python art/logo.py` a partir de `art/carrusel-noche.jpg` ([foto CC0 de Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Carousel_Ride_Rathaus.jpg)). Los SVG y XML de `art/` son el dibujo anterior. Fire TV muestra el icono de 96×96 (xhdpi) en las apps instaladas por adb.

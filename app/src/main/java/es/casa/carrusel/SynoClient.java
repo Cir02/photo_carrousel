@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -17,6 +18,12 @@ final class SynoClient {
     static final class Reply {
         final int status; final String mime; final byte[] body;
         Reply(int status, String mime, byte[] body) { this.status = status; this.mime = mime; this.body = body; }
+    }
+
+    /** Dirección lista para el reproductor, con las cabeceras de la sesión. */
+    static final class Video {
+        final String url; final Map<String, String> headers;
+        Video(String url, Map<String, String> headers) { this.url = url; this.headers = headers; }
     }
 
     private static final Pattern LINK =
@@ -61,6 +68,49 @@ final class SynoClient {
                 + "&" + query, null, used);
         if (!image(r)) throw new IOException("Foto no disponible" + code(r));
         return r;
+    }
+
+    /**
+     * Busca una versión del vídeo que el NAS acepte servir: primero la convertida (H.264) y, si no hay,
+     * el original. Pide solo dos bytes para comprobarlo; el resto lo descarga el reproductor.
+     */
+    Video video(String item) throws IOException {
+        String share = "&" + form("passphrase", id, "_sharing_id", id);
+        String stream = form("api", "SYNO.Foto.Streaming", "method", "streaming", "version", "2",
+                "type", "item", "id", item);
+        String[] ways = {
+                stream + "&quality=high", stream + "&quality=medium", stream + "&quality=low",
+                stream + "&" + form("quality", "\"high\""),
+                form("api", "SYNO.Foto.Download", "method", "download", "version", "2",
+                        "item_id", "[" + item + "]", "download_type", "source"),
+        };
+        String used = session(null);
+        StringBuilder tried = new StringBuilder();
+        for (int round = 0; round < 2; round++) {
+            boolean expired = false;
+            for (String w : ways) {
+                String url = api + "?" + w + share;
+                HttpURLConnection c = open(url, null, used, true, "bytes=0-1");
+                try {
+                    int status = c.getResponseCode();
+                    String mime = c.getContentType();
+                    if ((status == 200 || status == 206) && mime != null
+                            && (mime.startsWith("video/") || mime.startsWith("application/octet-stream"))) {
+                        Map<String, String> h = new HashMap<>();
+                        h.put("X-SYNO-SHARING", id);
+                        if (!used.isEmpty()) h.put("Cookie", used);
+                        return new Video(url, h);
+                    }
+                    Reply r = read(c);
+                    tried.append(code(r));
+                    Matcher m = CODE.matcher(new String(r.body, "UTF-8"));
+                    if (m.find() && m.group(1).matches("10[1567]|119|122")) { expired = true; break; }
+                } finally { c.disconnect(); }
+            }
+            if (!expired) break;
+            if (round == 0) used = session(used); // la sesión pudo caducar
+        }
+        throw new IOException("El NAS no sirve este vídeo:" + tried);
     }
 
     /** Devuelve la cookie actual. Si es la que acaba de fallar, inicia otra sesión. */
@@ -115,10 +165,16 @@ final class SynoClient {
     }
 
     private HttpURLConnection open(String url, String form, String cookie, boolean sharing) throws IOException {
+        return open(url, form, cookie, sharing, null);
+    }
+
+    private HttpURLConnection open(String url, String form, String cookie, boolean sharing, String range)
+            throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(30000);
         c.setInstanceFollowRedirects(false);
+        if (range != null) c.setRequestProperty("Range", range);
         if (sharing) c.setRequestProperty("X-SYNO-SHARING", id);
         if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
         if (form != null) {

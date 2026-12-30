@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -31,7 +32,8 @@ public class MainActivity extends Activity {
     private static final long MENU_MS = 8000;
     private WebView web;
     private LinearLayout menu;
-    private Button settingsButton, pauseButton;
+    private Button pauseButton;
+    private VideoPlayer video;
     private boolean paused;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable hideMenu = this::hideMenu;
@@ -49,13 +51,17 @@ public class MainActivity extends Activity {
         String config = "{\"seconds\":" + p.getInt("seconds", 10)
                 + ",\"random\":" + p.getBoolean("random", true)
                 + ",\"info\":" + p.getBoolean("info", true)
-                + ",\"zoom\":" + p.getBoolean("zoom", true) + "}";
+                + ",\"zoom\":" + p.getBoolean("zoom", true)
+                + ",\"videos\":" + p.getBoolean("videos", false) + "}";
         final Router router = new Router(name -> getAssets().open(name), config, link, p.getString("password", ""));
 
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         web.setFocusable(false);
         web.getSettings().setJavaScriptEnabled(true);
+        video = new VideoPlayer(this, router::video, p.getBoolean("sound", true),
+                (token, ok) -> js("carrusel.videoDone(" + token + "," + ok + ")"));
+        web.addJavascriptInterface(new Bridge(video), "tv");
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
                 Uri u = req.getUrl();
@@ -75,6 +81,7 @@ public class MainActivity extends Activity {
         paused = false;
         FrameLayout root = new FrameLayout(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(video, new FrameLayout.LayoutParams(-1, -1));
         root.addView(buildMenu(), new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         setContentView(root);
         web.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -85,7 +92,18 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         hideMenu();
+        if (video != null) { video.stop(); video = null; }
         if (web != null) { setContentView(new View(this)); web.destroy(); web = null; }
+    }
+
+    /** Lo que la página puede pedirle a la app. Solo se carga nuestra página, así que nadie más lo usa. */
+    private final class Bridge {
+        private final VideoPlayer v;
+        Bridge(VideoPlayer v) { this.v = v; }
+        private void run(Runnable r) { ui.post(() -> { if (v == video) r.run(); }); }
+        @JavascriptInterface public void play(String id, int token) { run(() -> v.play(id, token)); }
+        @JavascriptInterface public void pause(boolean on) { run(() -> v.pause(on)); }
+        @JavascriptInterface public void stop() { run(v::stop); }
     }
 
     /** Barra inferior que abre el botón central del mando. */
@@ -93,27 +111,34 @@ public class MainActivity extends Activity {
         float dp = getResources().getDisplayMetrics().density;
         menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.HORIZONTAL);
-        menu.setGravity(Gravity.CENTER);
-        menu.setPadding(0, (int) (56 * dp), 0, (int) (28 * dp));
+        menu.setGravity(Gravity.END | Gravity.CENTER_VERTICAL); // a la izquierda van la fecha y el lugar
+        menu.setPadding(0, (int) (56 * dp), (int) (40 * dp), (int) (28 * dp));
         menu.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[] {0xE6000000, 0x00000000}));
-        settingsButton = SettingsActivity.tvButton(this, "Configuración");
-        settingsButton.setOnClickListener(v -> openSettings());
-        pauseButton = SettingsActivity.tvButton(this, "Pausa");
-        pauseButton.setOnClickListener(v -> { togglePause(); hideMenu(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (220 * dp), -2);
-        lp.setMargins((int) (12 * dp), 0, (int) (12 * dp), 0);
-        menu.addView(settingsButton, lp);
-        menu.addView(pauseButton, new LinearLayout.LayoutParams(lp));
+        // Anterior y Siguiente dejan la barra abierta para poder pulsar varias veces seguidas.
+        menuButton("Anterior", R.drawable.ic_prev, () -> js("carrusel.move(-1)"));
+        pauseButton = menuButton("Pausa", R.drawable.ic_pause, () -> { togglePause(); hideMenu(); });
+        menuButton("Siguiente", R.drawable.ic_next, () -> js("carrusel.move(1)"));
+        menuButton("Configuración", R.drawable.ic_settings, this::openSettings);
         menu.setVisibility(View.GONE);
         return menu;
+    }
+
+    private Button menuButton(String label, int icon, Runnable action) {
+        Button b = Ui.button(this, label, icon);
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = Ui.lp(this, -2, -2, 0);
+        lp.leftMargin = lp.rightMargin = Ui.dp(this, 8);
+        menu.addView(b, lp);
+        return b;
     }
 
     private void showMenu() {
         if (menu == null) return;
         pauseButton.setText(paused ? "Reanudar" : "Pausa");
+        Ui.icon(pauseButton, paused ? R.drawable.ic_play : R.drawable.ic_pause);
         menu.setVisibility(View.VISIBLE);
-        settingsButton.requestFocus();
+        pauseButton.requestFocus();
         keepMenu();
     }
 
